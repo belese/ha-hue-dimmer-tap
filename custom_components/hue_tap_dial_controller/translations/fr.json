@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connecter votre Hue Tap Dial",
+        "description": "Choisissez l'intégration Zigbee utilisée par votre télécommande.",
+        "data": {
+          "source": "Intégration Zigbee"
+        }
+      },
+      "zha": {
+        "title": "Sélectionner l'appareil ZHA",
+        "data": {
+          "device_id": "Appareil Hue Tap Dial"
+        }
+      },
+      "z2m": {
+        "title": "Connexion via Zigbee2MQTT",
+        "description": "Indiquez le topic d'état de votre Tap Dial, par exemple zigbee2mqtt/hue_tap_dial.",
+        "data": {
+          "mqtt_topic": "Topic d'état Zigbee2MQTT"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Cette télécommande est déjà configurée."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configurer les zones lumineuses",
+        "description": "Choisissez les lumières par défaut, les quatre zones, le délai de retour et les services optionnels à l'appui long. Les services sont appelés l'un après l'autre, un par appui long, puis la séquence recommence.",
+        "data": {
+          "default_target": "Lumières par défaut",
+          "timeout": "Retour aux lumières par défaut après (secondes)",
+          "button_1_name": "Nom du bouton 1",
+          "button_1_target": "Lumières du bouton 1",
+          "button_1_hold_services": "Services à l'appui long du bouton 1 (séparés par des virgules)",
+          "button_2_name": "Nom du bouton 2",
+          "button_2_target": "Lumières du bouton 2",
+          "button_2_hold_services": "Services à l'appui long du bouton 2 (séparés par des virgules)",
+          "button_3_name": "Nom du bouton 3",
+          "button_3_target": "Lumières du bouton 3",
+          "button_3_hold_services": "Services à l'appui long du bouton 3 (séparés par des virgules)",
+          "button_4_name": "Nom du bouton 4",
+          "button_4_target": "Lumières du bouton 4",
+          "button_4_hold_services": "Services à l'appui long du bouton 4 (séparés par des virgules)"
+        }
+      }
+    }
+  }
+}

@@ -5,8 +5,19 @@
         "title": "Connect your Hue Tap Dial",
         "description": "Choose the Zigbee integration used by your switch.",
         "data": {
-          "source": "Zigbee integration",
-          "device_id": "ZHA device",
+          "source": "Zigbee integration"
+        }
+      },
+      "zha": {
+        "title": "Select your ZHA device",
+        "data": {
+          "device_id": "Hue Tap Dial device"
+        }
+      },
+      "z2m": {
+        "title": "Connect through Zigbee2MQTT",
+        "description": "Enter the state topic of your Tap Dial, for example zigbee2mqtt/hue_tap_dial.",
+        "data": {
           "mqtt_topic": "Zigbee2MQTT state topic"
         }
       }
@@ -19,7 +30,7 @@
     "step": {
       "init": {
         "title": "Configure light zones",
-        "description": "Choose the default target, each button target, the inactivity timeout and optional hold services.",
+        "description": "Choose the default lights, the four button targets, the inactivity timeout and optional hold services. Hold services are called one per hold, in order, then the sequence repeats.",
         "data": {
           "default_target": "Default lights",
           "timeout": "Return to default after (seconds)",

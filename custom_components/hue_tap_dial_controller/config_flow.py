@@ -23,7 +23,7 @@ from .const import (
 )
 
 
-class HueTapDialConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Set up a Hue Tap Dial controller."""
 
     VERSION = 1

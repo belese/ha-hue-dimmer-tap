@@ -5,6 +5,7 @@ from __future__ import annotations
 import voluptuous as vol
 
 from homeassistant import config_entries
+from homeassistant.config_entries import OptionsFlowWithReload
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
@@ -85,12 +86,12 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        # OptionsFlow receives config_entry from Home Assistant itself.
+        # Home Assistant provides config_entry through the OptionsFlow property.
         return HueTapDialOptionsFlow()
 
 
-class HueTapDialOptionsFlow(config_entries.OptionsFlow):
-    """Configure the default lights and four button zones."""
+class HueTapDialOptionsFlow(OptionsFlowWithReload):
+    """Configure the default lights and four button zones, then reload."""
 
     async def async_step_init(self, user_input=None):
         if user_input is not None:

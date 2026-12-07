@@ -3,15 +3,35 @@ name: Validate
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
+  python:
+    name: Python syntax and JSON validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Compile integration
+        run: python -m compileall -q custom_components/hue_tap_dial_controller
+      - name: Validate JSON files
+        run: |
+          find custom_components/hue_tap_dial_controller -name '*.json' -print0 \
+            | xargs -0 -r -n1 python -m json.tool > /dev/null
+          python -m json.tool hacs.json > /dev/null
+
   hassfest:
+    name: Home Assistant validation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
+    name: HACS validation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -85,7 +85,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        return HueTapDialOptionsFlow(config_entry)
+        # OptionsFlow receives config_entry from Home Assistant itself.
+        return HueTapDialOptionsFlow()
 
 
 class HueTapDialOptionsFlow(config_entries.OptionsFlow):

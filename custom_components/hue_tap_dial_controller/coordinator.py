@@ -240,7 +240,7 @@ class TapDialController:
             await self.hass.services.async_call(
                 "light",
                 "turn_on",
-                {**target, "brightness_pct": 100},
+                {**target},
                 blocking=False,
             )
 

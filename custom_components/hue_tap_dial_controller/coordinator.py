@@ -290,7 +290,7 @@ class TapDialController:
 
             attributes = state.attributes
             current_hs = attributes.get("hs_color")
-            supported_modes = attributes.get("supported_color_modes", set())
+            supported_modes = attributes.get("supported_color_modes") or set()
             if current_hs is None and not supported_modes.intersection(
                 {"hs", "xy", "rgb", "rgbw", "rgbww"}
             ):

@@ -9,8 +9,8 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
-    CONF_DEVICE_ID,
     CONF_DEFAULT_TARGET,
+    CONF_DEVICE_ID,
     CONF_MQTT_TOPIC,
     CONF_SOURCE,
     CONF_TIMEOUT,
@@ -29,16 +29,11 @@ class HueTapDialConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input=None):
-        errors = {}
         if user_input is not None:
-            await self.async_set_unique_id(
-                user_input.get(CONF_DEVICE_ID) or user_input[CONF_MQTT_TOPIC]
-            )
-            self._abort_if_unique_id_configured()
-            return self.async_create_entry(
-                title="Hue Tap Dial",
-                data=user_input,
-            )
+            self._source = user_input[CONF_SOURCE]
+            if self._source == SOURCE_ZHA:
+                return await self.async_step_zha()
+            return await self.async_step_z2m()
 
         schema = vol.Schema({
             vol.Required(CONF_SOURCE, default=SOURCE_ZHA): selector.SelectSelector(
@@ -49,13 +44,43 @@ class HueTapDialConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     ],
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
-            ),
-            vol.Optional(CONF_DEVICE_ID): selector.DeviceSelector(
-                selector.DeviceSelectorConfig(integration="zha")
-            ),
-            vol.Optional(CONF_MQTT_TOPIC, default="zigbee2mqtt/hue_tap_dial"): str,
+            )
         })
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="user", data_schema=schema)
+
+    async def async_step_zha(self, user_input=None):
+        if user_input is not None:
+            device_id = user_input[CONF_DEVICE_ID]
+            await self.async_set_unique_id(f"zha_{device_id}")
+            self._abort_if_unique_id_configured()
+            return self.async_create_entry(
+                title="Hue Tap Dial",
+                data={CONF_SOURCE: SOURCE_ZHA, CONF_DEVICE_ID: device_id},
+            )
+
+        schema = vol.Schema({
+            vol.Required(CONF_DEVICE_ID): selector.DeviceSelector(
+                selector.DeviceSelectorConfig(integration="zha")
+            )
+        })
+        return self.async_show_form(step_id="zha", data_schema=schema)
+
+    async def async_step_z2m(self, user_input=None):
+        if user_input is not None:
+            topic = user_input[CONF_MQTT_TOPIC].strip().rstrip("/")
+            await self.async_set_unique_id(f"z2m_{topic}")
+            self._abort_if_unique_id_configured()
+            return self.async_create_entry(
+                title="Hue Tap Dial",
+                data={CONF_SOURCE: SOURCE_Z2M, CONF_MQTT_TOPIC: topic},
+            )
+
+        schema = vol.Schema({
+            vol.Required(
+                CONF_MQTT_TOPIC, default="zigbee2mqtt/hue_tap_dial"
+            ): str
+        })
+        return self.async_show_form(step_id="z2m", data_schema=schema)
 
     @staticmethod
     @callback
@@ -64,13 +89,25 @@ class HueTapDialConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class HueTapDialOptionsFlow(config_entries.OptionsFlow):
-    """Configure light targets and behavior."""
+    """Configure the default lights and four button zones."""
 
     def __init__(self, config_entry):
         self.config_entry = config_entry
 
     async def async_step_init(self, user_input=None):
         if user_input is not None:
+            zones = {}
+            for key, default in DEFAULT_ZONES.items():
+                zones[key] = {
+                    "name": user_input.pop(f"{key}_name"),
+                    "target": user_input.pop(f"{key}_target"),
+                    "hold_services": [
+                        item.strip()
+                        for item in user_input.pop(f"{key}_hold_services", "").split(",")
+                        if item.strip()
+                    ],
+                }
+            user_input[CONF_ZONES] = zones
             return self.async_create_entry(title="", data=user_input)
 
         options = self.config_entry.options
@@ -92,11 +129,18 @@ class HueTapDialOptionsFlow(config_entries.OptionsFlow):
                 default=options.get(CONF_TIMEOUT, DEFAULT_TIMEOUT),
             ): vol.All(vol.Coerce(int), vol.Range(min=1, max=120)),
         })
+        configured_zones = options.get(CONF_ZONES, {})
         for key, default in DEFAULT_ZONES.items():
-            current = options.get(CONF_ZONES, {}).get(key, default)
+            current = configured_zones.get(key, default)
             schema = schema.extend({
-                vol.Required(f"{key}_name", default=current.get("name", default["name"])): str,
-                vol.Required(f"{key}_target", default=current.get("target", {})): target_selector,
+                vol.Required(
+                    f"{key}_name",
+                    default=current.get("name", default["name"]),
+                ): str,
+                vol.Required(
+                    f"{key}_target",
+                    default=current.get("target", {}),
+                ): target_selector,
                 vol.Optional(
                     f"{key}_hold_services",
                     default=", ".join(current.get("hold_services", [])),

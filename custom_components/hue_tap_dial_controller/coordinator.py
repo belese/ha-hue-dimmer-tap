@@ -7,6 +7,7 @@ import logging
 
 from homeassistant.core import callback
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers import target as target_helpers
 from homeassistant.components import mqtt
 
 from .const import (
@@ -270,13 +271,39 @@ class TapDialController:
                 blocking=False,
             )
         else:
-            self._hue = (self._hue + direction * max(2, step)) % 360
+            await self._async_rotate_color(target, direction, step)
+
+    async def _async_rotate_color(self, target, direction, step):
+        """Adjust hue on the color-capable lights selected by a target."""
+        selection = target_helpers.TargetSelection(target)
+        referenced = target_helpers.async_extract_referenced_entity_ids(
+            self.hass, selection
+        )
+        entity_ids = referenced.referenced | referenced.indirectly_referenced
+
+        for entity_id in entity_ids:
+            if not entity_id.startswith("light."):
+                continue
+            state = self.hass.states.get(entity_id)
+            if state is None:
+                continue
+
+            attributes = state.attributes
+            current_hs = attributes.get("hs_color")
+            supported_modes = attributes.get("supported_color_modes", set())
+            if current_hs is None and not supported_modes.intersection(
+                {"hs", "xy", "rgb", "rgbw", "rgbww"}
+            ):
+                continue
+
+            current_hue, saturation = current_hs or (self._hue, 100)
+            hue = (float(current_hue) + direction * max(2, step)) % 360
             await self.hass.services.async_call(
                 "light",
                 "turn_on",
                 {
-                    **target,
-                    "hs_color": [self._hue, 100],
+                    "entity_id": entity_id,
+                    "hs_color": [hue, float(saturation)],
                 },
                 blocking=False,
             )

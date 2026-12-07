@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect your Hue Tap Dial",
+        "description": "Choose the Zigbee integration used by your switch.",
+        "data": {
+          "source": "Zigbee integration",
+          "device_id": "ZHA device",
+          "mqtt_topic": "Zigbee2MQTT state topic"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This controller is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure light zones",
+        "description": "Choose the default target, each button target, the inactivity timeout and optional hold services.",
+        "data": {
+          "default_target": "Default lights",
+          "timeout": "Return to default after (seconds)",
+          "button_1_name": "Button 1 name",
+          "button_1_target": "Button 1 lights",
+          "button_1_hold_services": "Button 1 hold services (comma-separated)",
+          "button_2_name": "Button 2 name",
+          "button_2_target": "Button 2 lights",
+          "button_2_hold_services": "Button 2 hold services (comma-separated)",
+          "button_3_name": "Button 3 name",
+          "button_3_target": "Button 3 lights",
+          "button_3_hold_services": "Button 3 hold services (comma-separated)",
+          "button_4_name": "Button 4 name",
+          "button_4_target": "Button 4 lights",
+          "button_4_hold_services": "Button 4 hold services (comma-separated)"
+        }
+      }
+    }
+  }
+}

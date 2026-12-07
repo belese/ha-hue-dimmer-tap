@@ -33,7 +33,7 @@ class ActiveZoneSelect(SelectEntity):
 
     @property
     def options(self):
-        return ["default"] + [
+        return ["Default"] + [
             self.controller.zones[key].get("name", key)
             for key in DEFAULT_ZONES
         ]

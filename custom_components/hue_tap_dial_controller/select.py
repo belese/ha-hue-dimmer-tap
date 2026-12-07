@@ -1,6 +1,7 @@
 """Active zone select entity."""
 
 from homeassistant.components.select import SelectEntity
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import DEFAULT_ZONES, DOMAIN
@@ -22,6 +23,12 @@ class ActiveZoneSelect(SelectEntity):
     def __init__(self, controller, entry):
         self.controller = controller
         self._attr_unique_id = f"{entry.entry_id}_active_zone"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Hue Tap Dial",
+            manufacturer="Signify",
+            model="Hue Tap Dial Switch",
+        )
         self._remove_listener = None
 
     @property

@@ -240,7 +240,7 @@ class TapDialController:
             await self.hass.services.async_call(
                 "light",
                 "turn_on",
-                {"brightness_pct": 100, "target": target},
+                {**target, "brightness_pct": 100},
                 blocking=False,
             )
 
@@ -264,8 +264,8 @@ class TapDialController:
                 "light",
                 "turn_on",
                 {
+                    **target,
                     "brightness_step_pct": direction * step,
-                    "target": target,
                 },
                 blocking=False,
             )
@@ -275,8 +275,8 @@ class TapDialController:
                 "light",
                 "turn_on",
                 {
+                    **target,
                     "hs_color": [self._hue, 100],
-                    "target": target,
                 },
                 blocking=False,
             )

@@ -18,7 +18,6 @@ from .const import (
     CONF_ZONES,
     DEFAULT_TIMEOUT,
     DEFAULT_ZONES,
-    DOMAIN,
     MODE_BRIGHTNESS,
     MODE_COLOR,
     SOURCE_Z2M,
@@ -26,6 +25,10 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# Philips Hue Tap Dial scene IDs, in physical button order.
+SCENE_TO_BUTTON = {1: "button_1", 0: "button_2", 5: "button_3", 4: "button_4"}
+CLICK_DELAY = 0.32
 
 
 class TapDialController:
@@ -37,8 +40,10 @@ class TapDialController:
         self.options = entry.options
         self.active_zone = "default"
         self.mode = MODE_BRIGHTNESS
+        self._hue = 0
         self._cancel_reset = None
         self._cancel_click = {}
+        self._hold_index = {}
         self._unsubscribers = []
         self._listeners = []
 
@@ -46,8 +51,8 @@ class TapDialController:
     def zones(self):
         configured = self.options.get(CONF_ZONES, {})
         return {
-            key: configured.get(key, value)
-            for key, value in DEFAULT_ZONES.items()
+            key: configured.get(key, default)
+            for key, default in DEFAULT_ZONES.items()
         }
 
     @property
@@ -62,49 +67,76 @@ class TapDialController:
                 self.hass.bus.async_listen("zha_event", self._handle_zha)
             )
         else:
-            await mqtt.async_subscribe(
+            unsub = await mqtt.async_subscribe(
                 self.hass,
                 self.entry.data[CONF_MQTT_TOPIC],
                 self._handle_mqtt,
             )
+            self._unsubscribers.append(unsub)
 
     async def async_stop(self):
         for unsub in self._unsubscribers:
             unsub()
+        self._unsubscribers.clear()
         for cancel in self._cancel_click.values():
             cancel()
+        self._cancel_click.clear()
         if self._cancel_reset:
             self._cancel_reset()
+            self._cancel_reset = None
 
     @callback
     def _notify(self):
-        for listener in self._listeners:
+        for listener in tuple(self._listeners):
             listener()
 
     @callback
     def add_listener(self, listener):
         self._listeners.append(listener)
-        return lambda: self._listeners.remove(listener) if listener in self._listeners else None
+
+        @callback
+        def remove():
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+
+        return remove
 
     @callback
     def _handle_zha(self, event):
         data = event.data
         if data.get("device_id") != self.entry.data.get(CONF_DEVICE_ID):
             return
-        command = data.get("command")
-        args = data.get("args") or []
-        params = data.get("params") or {}
 
-        if command == "recall" and len(args) > 1:
-            # Hue Tap Dial scene IDs reported by ZHA: 1, 0, 5, 4.
-            zone = {1: "button_1", 0: "button_2", 5: "button_3", 4: "button_4"}.get(args[1])
+        command = data.get("command")
+        params = data.get("params") or {}
+        args = data.get("args") or []
+
+        if command == "recall":
+            scene_id = params.get("scene_id")
+            if scene_id is None and len(args) > 1:
+                scene_id = args[1]
+            zone = SCENE_TO_BUTTON.get(scene_id)
             if zone:
-                self.hass.async_create_task(self.async_select_zone(zone, click=True))
-        elif command in ("step", "step_with_on_off"):
+                self._queue_click(zone)
+            return
+
+        if command in ("step", "step_with_on_off"):
+            step_size = params.get("step_size", args[1] if len(args) > 1 else 0)
+            # ZHA reports a held button as a large step, but does not identify
+            # which of the four buttons generated it. Do not mistake it for dial rotation.
+            try:
+                if int(step_size) >= 255:
+                    _LOGGER.debug("Ignoring unidentified ZHA button-hold event")
+                    return
+            except (TypeError, ValueError):
+                pass
             step_mode = params.get("step_mode", args[0] if args else 0)
-            step_size = params.get("step_size", args[1] if len(args) > 1 else 10)
-            direction = 1 if str(step_mode).lower() in ("0", "up", "stepmode.up") else -1
-            self.hass.async_create_task(self.async_rotate(direction, step_size))
+            direction = 1 if str(step_mode).lower() in (
+                "0", "up", "stepmode.up"
+            ) else -1
+            self.hass.async_create_task(
+                self.async_rotate(direction, step_size or 10)
+            )
 
     @callback
     def _handle_mqtt(self, msg):
@@ -112,65 +144,81 @@ class TapDialController:
             payload = json.loads(msg.payload)
         except (TypeError, ValueError):
             return
-        action = payload.get("action")
-        if not isinstance(action, str):
+        if not isinstance(payload, dict):
             return
 
-        for index in range(1, 5):
-            zone = f"button_{index}"
-            if action == f"{zone}_press":
-                # Delay a short press so a second press can be detected.
-                old = self._cancel_click.pop(zone, None)
-                if old:
-                    old()
-                    self.hass.async_create_task(self.async_select_zone(zone, color=True))
-                else:
-                    self._cancel_click[zone] = async_call_later(
-                        self.hass, 0.32, self._finish_click(zone)
-                    )
-                return
-            if action == f"{zone}_hold":
-                cancel = self._cancel_click.pop(zone, None)
-                if cancel:
-                    cancel()
-                self.hass.async_create_task(self.async_hold(zone))
-                return
-            if action == f"{zone}_press_release":
+        action = payload.get("action")
+        if isinstance(action, str):
+            for index in range(1, 5):
+                zone = f"button_{index}"
+                if action == f"{zone}_press":
+                    self._queue_click(zone)
+                    return
+                if action == f"{zone}_hold":
+                    cancel = self._cancel_click.pop(zone, None)
+                    if cancel:
+                        cancel()
+                    self.hass.async_create_task(self.async_hold(zone))
+                    return
+
+            if action.startswith("dial_rotate_"):
+                direction = -1 if "_left_" in action else 1
+                scale = 1 if action.endswith("_step") else 3 if action.endswith("_slow") else 7
+                self.hass.async_create_task(self.async_rotate(direction, scale))
                 return
 
-        if action.startswith("dial_rotate_"):
-            direction = -1 if "_left_" in action else 1
-            scale = 1 if action.endswith("_step") else 3 if action.endswith("_slow") else 7
-            self.hass.async_create_task(self.async_rotate(direction, scale))
+            if action in ("brightness_step_up", "brightness_step_down"):
+                direction = 1 if action.endswith("_up") else -1
+                self.hass.async_create_task(self.async_rotate(direction, 10))
+
+    def _queue_click(self, zone):
+        old = self._cancel_click.pop(zone, None)
+        if old:
+            old()
+            self.hass.async_create_task(
+                self.async_select_zone(zone, double=True)
+            )
+            return
+
+        self._cancel_click[zone] = async_call_later(
+            self.hass, CLICK_DELAY, self._finish_click(zone)
+        )
 
     def _finish_click(self, zone):
         @callback
         def finish(_now):
             self._cancel_click.pop(zone, None)
-            self.hass.async_create_task(self.async_select_zone(zone, click=True))
+            self.hass.async_create_task(self.async_select_zone(zone, turn_on=True))
         return finish
 
-    async def async_select_zone(self, zone, click=False, color=False):
+    async def async_select_zone(self, zone, turn_on=False, double=False):
         self.active_zone = zone
-        self.mode = MODE_COLOR if color else MODE_BRIGHTNESS
+        self.mode = MODE_COLOR if double else MODE_BRIGHTNESS
         self._arm_reset()
         self._notify()
-        if click:
+        if turn_on or double:
             await self._turn_on(self.zones[zone].get("target", {}))
 
     async def async_hold(self, zone):
         self.active_zone = zone
+        self.mode = MODE_BRIGHTNESS
         self._arm_reset()
         self._notify()
+
         services = self.zones[zone].get("hold_services", [])
         if isinstance(services, str):
             services = [item.strip() for item in services.split(",") if item.strip()]
-        for service in services:
-            if "." not in service:
-                _LOGGER.warning("Ignoring invalid hold service %s", service)
-                continue
-            domain, name = service.split(".", 1)
-            await self.hass.services.async_call(domain, name, {}, blocking=False)
+        if not services:
+            return
+
+        index = self._hold_index.get(zone, 0) % len(services)
+        self._hold_index[zone] = index + 1
+        service = services[index]
+        if "." not in service:
+            _LOGGER.warning("Ignoring invalid hold service %s", service)
+            return
+        domain, name = service.split(".", 1)
+        await self.hass.services.async_call(domain, name, {}, blocking=False)
 
     def _arm_reset(self):
         if self._cancel_reset:
@@ -190,7 +238,10 @@ class TapDialController:
     async def _turn_on(self, target):
         if target:
             await self.hass.services.async_call(
-                "light", "turn_on", {"brightness_pct": 100}, target=target, blocking=False
+                "light",
+                "turn_on",
+                {"brightness_pct": 100, "target": target},
+                blocking=False,
             )
 
     async def async_rotate(self, direction, amount):
@@ -203,31 +254,29 @@ class TapDialController:
         if not target:
             return
 
+        try:
+            step = max(1, min(int(amount), 100))
+        except (TypeError, ValueError):
+            step = 10
+
         if self.mode == MODE_BRIGHTNESS:
             await self.hass.services.async_call(
                 "light",
                 "turn_on",
-                {"brightness_step_pct": direction * max(1, min(int(amount), 100))},
-                target=target,
+                {
+                    "brightness_step_pct": direction * step,
+                    "target": target,
+                },
                 blocking=False,
             )
         else:
-            states = self.hass.states.async_all("light")
-            selected = []
-            entity_ids = target.get("entity_id", [])
-            for state in states:
-                if entity_ids and state.entity_id in entity_ids:
-                    selected.append(state)
-            for state in selected:
-                attrs = state.attributes
-                hs = attrs.get("hs_color")
-                if not hs:
-                    continue
-                hue = (float(hs[0]) + direction * 8) % 360
-                await self.hass.services.async_call(
-                    "light",
-                    "turn_on",
-                    {"hs_color": [hue, float(hs[1])]},
-                    target={"entity_id": state.entity_id},
-                    blocking=False,
-                )
+            self._hue = (self._hue + direction * max(2, step)) % 360
+            await self.hass.services.async_call(
+                "light",
+                "turn_on",
+                {
+                    "hs_color": [self._hue, 100],
+                    "target": target,
+                },
+                blocking=False,
+            )
